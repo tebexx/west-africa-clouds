@@ -79,4 +79,5 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "network: tests that hit the real EUMETSAT Data Store (need credentials, skipped in CI)",
+    "data: tests that read locally downloaded files (skipped when absent)",
 ]

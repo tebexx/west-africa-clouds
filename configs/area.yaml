@@ -9,3 +9,8 @@ crs: "+proj=laea +lat_0=13.5 +lon_0=-15.0 +ellps=WGS84 +units=m +no_defs"
 # Close to the SEVIRI sub-satellite point (0N, 0E): native sampling is ~3.1-3.3 km here, nearly square pixels.
 # 3 km gives ~360 x 185 px.
 resolution_m: 3000
+# Nearest neighbour keeps the original measured values (no smoothing of cold cloud tops) and is the
+# only valid choice for class labels such as the Cloud Mask. Radius ~2x the native pixel size.
+resampling:
+  method: nearest
+  radius_of_influence_m: 6000

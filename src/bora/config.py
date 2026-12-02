@@ -53,12 +53,18 @@ class DataConfig(BaseModel):
         return v if v.is_absolute() else PROJECT_ROOT / v
 
 
+class ResamplingConfig(BaseModel):
+    method: str = "nearest"
+    radius_of_influence_m: float = Field(6000, gt=0)
+
+
 class AreaConfig(BaseModel):
     area_id: str
     description: str = ""
     bbox: tuple[float, float, float, float]
     crs: str
     resolution_m: float = Field(gt=0)
+    resampling: ResamplingConfig = ResamplingConfig()
 
     @field_validator("bbox")
     @classmethod
