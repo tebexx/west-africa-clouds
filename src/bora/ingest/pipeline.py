@@ -271,7 +271,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--dry-run", action="store_true", help="search and plan only")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    run(args.start, args.end, args.workers, args.dry_run)
+    counts = run(args.start, args.end, args.workers, args.dry_run)
+    if counts["failed"]:
+        raise SystemExit(1)  # some slots failed: a second run retries only those
 
 
 if __name__ == "__main__":
