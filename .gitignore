@@ -35,3 +35,6 @@ Thumbs.db
 
 # Personal project brief (local only)
 PROJECT_BRIEF.md
+
+# Generated figures and outputs
+outputs/

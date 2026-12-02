@@ -62,6 +62,7 @@ dev = [
 
 [project.scripts]
 bora-download = "bora.ingest.download:main"
+bora-quicklook = "bora.evaluate.quicklook:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bora"]
