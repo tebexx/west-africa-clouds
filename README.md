@@ -10,7 +10,7 @@
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Repo, CI, single-file download | ✅ done |
-| 1 | Ingestion + Zarr data cube | ⚪ |
+| 1 | Ingestion + Zarr data cube | 🟡 reader, grid, cube done; bulk pipeline next |
 | 2 | Task A: cloud segmentation | ⚪ |
 | 3 | Task B: nowcasting 0-60 min | ⚪ |
 | 4 | FastAPI service, Docker, MLflow | ⚪ |

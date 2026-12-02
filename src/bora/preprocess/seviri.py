@@ -32,6 +32,7 @@ def load_seviri_on_grid(
     resampling = resampling or ResamplingConfig()
     scn = Scene(reader=READER, filenames=[str(path)])
     scn.load(channels)
+    area_scan_time = _area_scan_time(scn[channels[0]], area)
     local = scn.resample(
         area,
         resampler=resampling.method,
@@ -45,9 +46,25 @@ def load_seviri_on_grid(
     stacked.attrs = {
         "start_time": str(scn.start_time),
         "end_time": str(scn.end_time),
+        "area_scan_time": str(area_scan_time),
         "units": [str(local[c].attrs.get("units", "")) for c in channels],
         "calibration": [str(local[c].attrs.get("calibration", "")) for c in channels],
         "source_file": Path(path).name,
     }
     stacked.name = "seviri"
     return stacked.compute()
+
+
+def _area_scan_time(native: xr.DataArray, area: AreaDefinition) -> np.datetime64:
+    """Mean acquisition time of the image lines that cover ``area``.
+
+    SEVIRI scans the disk line by line from south to north over ~12 minutes, so a given region
+    is observed several minutes after the nominal slot time (~8 min for the Senegal coast).
+    """
+    lons, lats = area.get_lonlats()
+    corners_lon = [lons[0, 0], lons[0, -1], lons[-1, 0], lons[-1, -1]]
+    corners_lat = [lats[0, 0], lats[0, -1], lats[-1, 0], lats[-1, -1]]
+    _, rows = native.attrs["area"].get_array_indices_from_lonlat(corners_lon, corners_lat)
+    acq = native.coords["acq_time"].values[int(np.min(rows)) : int(np.max(rows)) + 1]
+    acq = acq[~np.isnat(acq)]
+    return acq.astype("datetime64[ms]").astype(np.int64).mean().astype("datetime64[ms]")

@@ -25,7 +25,7 @@ data = [
     "satpy>=0.50",
     "pyresample>=1.28",
     "xarray>=2024.1",
-    "zarr>=2.17,<3",          # pin to v2 until satpy/xarray v3 support is settled; revisit in Phase 6
+    "zarr>=3.0",              # recent xarray requires the Zarr v3 library
     "dask[array]>=2024.1",
     "pandas>=2.1",
     "cfgrib>=0.9.10",
@@ -63,6 +63,7 @@ dev = [
 [project.scripts]
 bora-download = "bora.ingest.download:main"
 bora-quicklook = "bora.evaluate.quicklook:main"
+bora-cube-summary = "bora.preprocess.cube:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bora"]
