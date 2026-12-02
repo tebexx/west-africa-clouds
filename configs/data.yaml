@@ -41,3 +41,5 @@ download:
   # Raw SEVIRI Native files are large (~180 MB each, ~240 GB for two weeks at 15 min).
   # Phase 1 processes each file into the cube and then deletes it unless keep_raw is true.
   keep_raw: false
+  # Parallel slots in bora-build-cube. Each worker needs ~1.5 GB RAM and ~300 MB of temporary disk.
+  workers: 3

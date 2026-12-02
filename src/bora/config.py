@@ -37,6 +37,7 @@ class DownloadConfig(BaseModel):
     max_retries: int = Field(5, ge=1)
     backoff_seconds: float = Field(10, ge=0)
     keep_raw: bool = False
+    workers: int = Field(3, ge=1)
 
 
 class DataConfig(BaseModel):

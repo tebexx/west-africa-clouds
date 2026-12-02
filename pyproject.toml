@@ -64,6 +64,7 @@ dev = [
 bora-download = "bora.ingest.download:main"
 bora-quicklook = "bora.evaluate.quicklook:main"
 bora-cube-summary = "bora.preprocess.cube:main"
+bora-build-cube = "bora.ingest.pipeline:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bora"]
