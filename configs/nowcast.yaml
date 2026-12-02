@@ -1,0 +1,20 @@
+# Task B: IR10.8 nowcasting 0-60 min. Filled in during Phase 3.
+seed: 42
+inputs:
+  channels: [IR_108]        # variant: [IR_108, WV_062]
+  n_past: 4                 # 4 x 15 min = 1 h of context
+outputs:
+  lead_times_min: [15, 30, 45, 60]
+thresholds_k: [233.0, 253.0] # cold-cloud thresholds for CSI/POD/FAR (233 K ~ deep convection)
+baselines:
+  persistence: {}
+  optical_flow:
+    method: lucaskanade      # pysteps motion method
+    extrapolation: semilagrangian
+model:
+  arch: unet                 # unet | convlstm
+  patch_size: 128
+  loss: l1                   # consider adding a spectral/FSS-aware loss to fight blurring
+  batch_size: 16
+  epochs: 40
+  lr: 1.0e-3

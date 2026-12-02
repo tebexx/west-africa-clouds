@@ -1,0 +1,43 @@
+# Data acquisition settings. Collection IDs verified against the public EUMETSAT catalogue
+# (https://api.eumetsat.int/data/browse/collections) on 2026-11-27.
+
+raw_dir: data/raw
+cube_path: data/cube/bora.zarr
+
+# Study periods (UTC, inclusive start / exclusive end): two weeks at the peak of the 2025 West African monsoon.
+# 2025 is chosen so that the same dates also exist for MTG FCI and the MTG Lightning Imager (Phase 6 / verification).
+# Confirm both weeks with quicklooks before the full download.
+periods:
+  - name: monsoon_erin
+    start: "2025-08-04T00:00:00"
+    end: "2025-08-11T00:00:00"     # the wave that became Hurricane Erin left the coast ~9-10 Aug 2025 (NHC)
+  - name: monsoon_late
+    start: "2025-08-28T00:00:00"
+    end: "2025-09-04T00:00:00"     # peak-season easterly waves near Cabo Verde (NHC outlooks, 2-3 Sep 2025)
+  # Optional contrast regime for Task A (Saharan dust, clear skies, marine stratocumulus):
+  # - name: dry_season
+  #   start: "2025-02-10T00:00:00"
+  #   end: "2025-02-17T00:00:00"
+
+collections:
+  seviri:
+    id: "EO:EUM:DAT:MSG:HRSEVIRI"    # 0 deg full disk, 15 min, ~180 MB per product
+    entry_glob: "*.nat"              # download only the Native file, not the whole zip
+    sample_minutes: 15
+  clm:
+    id: "EO:EUM:DAT:MSG:CLM"         # operational Cloud Mask, 15 min, ~0.6 MB, GRIB
+    entry_glob: "*.grb"
+    sample_minutes: 15
+  # Alternatives worth considering (see README "Design decisions"):
+  # seviri_rss: { id: "EO:EUM:DAT:MSG:MSG15-RSS", entry_glob: "*.nat", sample_minutes: 5 }   # Rapid Scan, Europe only, ~58 MB
+  # clm_rss:    { id: "EO:EUM:DAT:MSG:RSS-CLM",   entry_glob: "*.grb", sample_minutes: 5 }
+  # fci:        { id: "EO:EUM:DAT:0662", ... }   # MTG FCI L1c normal resolution, 10 min (Phase 6)
+
+channels: [VIS006, VIS008, IR_016, IR_039, WV_062, WV_073, IR_087, IR_097, IR_108, IR_120, IR_134]
+
+download:
+  max_retries: 5
+  backoff_seconds: 10
+  # Raw SEVIRI Native files are large (~180 MB each, ~240 GB for two weeks at 15 min).
+  # Phase 1 processes each file into the cube and then deletes it unless keep_raw is true.
+  keep_raw: false

@@ -1,0 +1,25 @@
+# Task A: cloud segmentation. Filled in during Phase 2.
+seed: 42
+split:
+  # Temporal, not random: adjacent 15-min frames are near-duplicates.
+  # Dates are assigned per day; a 1-day gap between splits limits leakage.
+  train_days: []
+  val_days: []
+  test_days: []
+features:
+  channels: [VIS006, VIS008, IR_016, IR_039, WV_062, WV_073, IR_087, IR_097, IR_108, IR_120, IR_134]
+  extra: [solar_zenith, ir108_minus_ir120, ir039_minus_ir108]
+baselines:
+  threshold:
+    ir108_k: 270.0
+  gbm:
+    max_iter: 300
+    learning_rate: 0.1
+    max_pixels: 2000000   # subsample for CPU training
+unet:
+  patch_size: 64
+  base_channels: 32
+  depth: 3
+  batch_size: 32
+  epochs: 30
+  lr: 1.0e-3
