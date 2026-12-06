@@ -139,6 +139,27 @@ def write_timestep(
     return i
 
 
+def open_cube(path: Path) -> xr.Dataset:
+    """Open the cube lazily (nothing is read until values are needed)."""
+    return xr.open_zarr(path, consolidated=False)
+
+
+def load_timestep(path: Path, t: np.datetime64 | str) -> tuple[xr.DataArray, xr.DataArray]:
+    """One timestep as (seviri, cloud_mask), with the attributes the quicklook plots expect.
+
+    ``seviri`` is (channel, y, x); ``cloud_mask`` is (y, x) as float with NaN where unwritten.
+    """
+    ds = open_cube(path)
+    i = time_index(path, t)
+    step = ds.isel(time=i).load()
+    if not bool(step["present"]):
+        raise KeyError(f"{t} has not been written to the cube yet")
+    stamp = pd.Timestamp(step["scan_time"].values).strftime("%Y-%m-%d %H:%M:%S")
+    seviri = step["seviri"].assign_attrs(start_time=stamp, slot=str(step["time"].values))
+    clm = step["cloud_mask"].assign_attrs(time=stamp)
+    return seviri, clm
+
+
 def summary(path: Path) -> dict:
     """Facts used by ``bora-cube-summary`` and the README."""
     ds = xr.open_zarr(path, consolidated=False)
@@ -154,11 +175,12 @@ def summary(path: Path) -> dict:
     }
     if n_present:
         idx = np.where(present)[0]
-        sev = ds["seviri"].isel(time=idx).values
-        cm = ds["cloud_mask"].isel(time=idx).values
-        out["missing_seviri_pct"] = round(float(np.isnan(sev).mean() * 100), 3)
-        out["clm_no_data_pct"] = round(float((np.isnan(cm) | (cm == 3)).mean() * 100), 3)
-        out["cloudy_pct"] = round(float((cm == 2).mean() * 100), 1)
+        # lazy (dask) reductions: the cube is read chunk by chunk, never all in memory
+        sev = ds["seviri"].isel(time=idx)
+        cm = ds["cloud_mask"].isel(time=idx)
+        out["missing_seviri_pct"] = round(float(sev.isnull().mean().compute()) * 100, 3)
+        out["clm_no_data_pct"] = round(float((cm.isnull() | (cm == 3)).mean().compute()) * 100, 3)
+        out["cloudy_pct"] = round(float((cm == 2).mean().compute()) * 100, 1)
         out["first_last_present"] = (
             str(ds["time"].values[idx[0]]),
             str(ds["time"].values[idx[-1]]),

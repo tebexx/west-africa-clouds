@@ -29,8 +29,9 @@ download:
 	bora-download --collection seviri
 	bora-download --collection clm
 
-cube:               ## Phase 1
-	@echo "not implemented yet (Phase 1)"; exit 1
+cube:               ## Phase 1: build (or resume) the data cube, then summarise it
+	bora-build-cube
+	bora-cube-summary
 
 train-seg:          ## Phase 2
 	@echo "not implemented yet (Phase 2)"; exit 1

@@ -4,6 +4,7 @@ Usage::
 
     bora-quicklook                      # first SEVIRI + CLM files found in data/raw
     bora-quicklook --seviri F.nat --clm G.grb --out outputs/quicklooks/x.png
+    bora-quicklook --time 2025-08-10T14:00    # one timestep read from the data cube
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ from matplotlib.colors import BoundaryNorm, ListedColormap
 from pyresample import AreaDefinition
 
 from bora.config import PROJECT_ROOT, load_area_config, load_data_config
-from bora.preprocess.clm import CLASS_NAMES, load_clm_on_grid
+from bora.preprocess.clm import CLASS_NAMES, CLOUDY, load_clm_on_grid
+from bora.preprocess.cube import load_timestep
 from bora.preprocess.grid import build_area
 from bora.preprocess.seviri import load_seviri_on_grid
 
@@ -76,20 +78,63 @@ def plot_quicklook(
     return out
 
 
+def plot_cloud_overlay(
+    seviri: xr.DataArray, clm: xr.DataArray, area: AreaDefinition, ax=None
+) -> plt.Axes:
+    """IR10.8 with the outline of the Cloud Mask "cloudy" class drawn on top.
+
+    If the two layers are aligned, the outline follows the edges of the cold (bright) clouds.
+    """
+    crs = area.to_cartopy_crs()
+    extent = crs.bounds
+    if ax is None:
+        _, ax = plt.subplots(figsize=(9, 5), subplot_kw={"projection": crs})
+    ir = seviri.sel(channel="IR_108").values
+    ax.imshow(ir, transform=crs, extent=extent, origin="upper", cmap="gray_r", vmin=200, vmax=305)
+    cloudy = (clm.values == CLOUDY).astype(float)
+    ax.contour(
+        cloudy,
+        levels=[0.5],
+        colors="#00e5ff",
+        linewidths=0.7,
+        transform=crs,
+        extent=extent,
+        origin="upper",
+    )
+    _decorate(ax, crs)
+    ax.set_title(f"IR10.8 + Cloud Mask 'cloudy' outline  {seviri.attrs['start_time']} UTC")
+    year = str(seviri.attrs["start_time"])[:4]
+    ax.text(
+        0.99,
+        0.01,
+        ATTRIBUTION.format(year=year),
+        transform=ax.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=7,
+        color="white",
+    )
+    return ax
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--seviri", type=Path)
     parser.add_argument("--clm", type=Path)
+    parser.add_argument("--time", help="read this slot from the data cube, e.g. 2025-08-10T14:00")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     dcfg, acfg = load_data_config(), load_area_config()
-    seviri_file = args.seviri or sorted(dcfg.raw_dir.glob("seviri/*/*.nat"))[0]
-    clm_file = args.clm or sorted(dcfg.raw_dir.glob("clm/*/*.grb"))[0]
     area = build_area(acfg)
-    seviri = load_seviri_on_grid(seviri_file, area, dcfg.channels, acfg.resampling)
-    clm = load_clm_on_grid(clm_file, area, acfg.resampling)
+    if args.time:
+        seviri, clm = load_timestep(dcfg.cube_path, args.time)
+    else:
+        seviri_file = args.seviri or sorted(dcfg.raw_dir.glob("seviri/*/*.nat"))[0]
+        clm_file = args.clm or sorted(dcfg.raw_dir.glob("clm/*/*.grb"))[0]
+        seviri = load_seviri_on_grid(seviri_file, area, dcfg.channels, acfg.resampling)
+        clm = load_clm_on_grid(clm_file, area, acfg.resampling)
 
     stamp = str(seviri.attrs["start_time"]).replace(" ", "T").replace(":", "")[:15]
     out = args.out or PROJECT_ROOT / "outputs" / "quicklooks" / f"quicklook_{stamp}.png"

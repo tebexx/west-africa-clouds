@@ -45,6 +45,8 @@ viz = [
     "matplotlib>=3.8",
     "cartopy>=0.23",
     "imageio>=2.34",
+    "ipykernel>=6.29",        # run the notebooks
+    "nbconvert>=7.16",        # jupyter nbconvert --execute
 ]
 # Phase 4: inference service
 service = [

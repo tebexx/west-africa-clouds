@@ -10,7 +10,7 @@
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Repo, CI, single-file download | ✅ done |
-| 1 | Ingestion + Zarr data cube | 🟡 reader, grid, cube, pipeline done; full download next |
+| 1 | Ingestion + Zarr data cube | ✅ done: 1344/1344 timesteps, 1.6 GB |
 | 2 | Task A: cloud segmentation | ⚪ |
 | 3 | Task B: nowcasting 0-60 min | ⚪ |
 | 4 | FastAPI service, Docker, MLflow | ⚪ |
@@ -43,7 +43,36 @@ Periods: two weeks at the peak of the 2025 West African monsoon (`configs/data.y
 - **Stream, crop, discard**: a full-disk SEVIRI Native file is ~270 MB, but our area is <1% of the disk.
   Two weeks at 15 min is ~360 GB raw against ~4 GB once cropped (360×185 px × 11 channels × float32,
   less after Zarr compression), so raw files are deleted right after they are added to the cube (`download.keep_raw`).
+- **One Zarr chunk per timestep**: the build is parallel (3 worker processes) and resumable
+  (slots already written are skipped), and a run that is interrupted is simply started again.
 - **Temporal split**, not random (see Phase 2).
+
+## Data cube (Phase 1)
+
+`bora-build-cube` searched the Data Store, then downloaded, cropped and deleted 1344 SEVIRI + Cloud Mask
+products in 9 h (unattended, Windows scheduled task, 3 workers). Data Store errors (HTTP 500,
+truncated downloads) were retried automatically: 0 slots failed.
+
+| | |
+|---|---|
+| Timesteps | 1344 / 1344 (2 × 7 days, every 15 min) |
+| Grid | 188 × 366 px, 3 km LAEA |
+| Channels | 11 SEVIRI channels (HRV excluded) + Cloud Mask + solar zenith + scan time |
+| Size | ~360 GB of raw files streamed → 1.6 GB cube; never more than ~0.4 GB of raw files on disk |
+| Missing SEVIRI values | 0 % |
+| Cloud Mask *no data* | 0.13 % |
+| Cloudy pixels | 74.6 % (peak monsoon) |
+
+Check: [`notebooks/01_cube_check.ipynb`](notebooks/01_cube_check.ipynb) shows IR10.8 with the aligned
+Cloud Mask, the cloud and deep-convection cover of every slot, and the IR10.8 temperature distributions
+of cloudy vs clear pixels (100 % of pixels colder than 233 K are flagged cloudy).
+
+```bash
+bora-build-cube --dry-run        # what would be downloaded
+bora-build-cube                  # build / resume the cube (hours)
+bora-cube-summary                # what the cube contains
+bora-quicklook --time 2025-08-08T21:15   # map of one slot
+```
 
 ## How to reproduce
 

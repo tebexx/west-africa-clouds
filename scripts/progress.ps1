@@ -12,7 +12,8 @@ function Show-Progress {
     if (-not $log) { Write-Host "No build log yet."; return }
     $lines = Get-Content $log.FullName
     $last = $lines | Select-String -Pattern '\[(\d+)/(\d+)\] (\S+ \S+) (.*) \| ETA (.+)$' | Select-Object -Last 1
-    $failed = @($lines | Select-String -Pattern 'FAILED').Count
+    # case-sensitive: retry warnings ("attempt 1/5 failed") are not failed slots
+    $failed = @($lines | Select-String -CaseSensitive -Pattern '\] \S+ \S+ FAILED: ').Count
     $end = $lines | Select-String -Pattern '=== pass \d+ finished' | Select-Object -Last 1
     Write-Host ("Log: {0}   (updated {1:HH:mm:ss})" -f $log.Name, $log.LastWriteTime)
     if (-not $last) { Write-Host "Searching the catalogue / starting workers..."; return }

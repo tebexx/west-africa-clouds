@@ -9,7 +9,13 @@ pytest.importorskip("zarr")
 import xarray as xr
 
 from bora.config import AreaConfig, Period
-from bora.preprocess.cube import create_cube, expected_times, summary, write_timestep
+from bora.preprocess.cube import (
+    create_cube,
+    expected_times,
+    load_timestep,
+    summary,
+    write_timestep,
+)
 from bora.preprocess.grid import build_area
 
 CHANNELS = ["IR_108", "WV_062"]
@@ -62,6 +68,13 @@ def test_cube_roundtrip(tmp_path, small_area):
     assert str(ds["scan_time"].values[1]).startswith("2025-08-04T00:23")
     assert (ds["solar_zenith"].isel(time=1).values > 90).all()  # night over Senegal at 00:23 UTC
     assert summary(path)["cloudy_pct"] == 100.0
+
+    seviri, cm = load_timestep(path, "2025-08-04T00:15")
+    assert seviri.dims == ("channel", "y", "x") and cm.dims == ("y", "x")
+    assert seviri.attrs["start_time"] == "2025-08-04 00:23:00"
+    assert np.all(cm.values == 2)
+    with pytest.raises(KeyError):
+        load_timestep(path, "2025-08-04T00:00")  # slot exists but was never written
 
     with pytest.raises(KeyError):
         write_timestep(path, "2025-08-04T03:00:00", sev, clm, lats, lons)
