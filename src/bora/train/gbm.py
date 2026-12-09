@@ -31,11 +31,11 @@ from sklearn.inspection import permutation_importance
 
 from bora.config import load_data_config, load_seg_config
 from bora.datasets.seg import Block, iter_blocks, sample_pixels, split_time_indices
-from bora.evaluate.metrics import Confusion, best_cutoff, sweep
+from bora.evaluate.metrics import best_cutoff, sweep
 from bora.evaluate.segmentation import evaluate_split
 from bora.models.gbm import fit_gbm, learning_curve, predict_proba_image
 from bora.preprocess.cube import open_cube
-from bora.train.common import log_run, results_table, write_json
+from bora.train.common import log_run, plot_cutoff_curve, results_table, write_json
 
 log = logging.getLogger(__name__)
 MODEL_NAME = "gbm_pixel"
@@ -64,24 +64,6 @@ def plot_learning_curve(curve: dict[str, np.ndarray], out: Path) -> Path:
     ax.set_title("Baseline 2 (gradient boosting): learning curve with early stopping")
     ax.grid(alpha=0.3)
     ax.legend()
-    fig.tight_layout()
-    fig.savefig(out, dpi=120)
-    plt.close(fig)
-    return out
-
-
-def plot_cutoff_curve(curve: dict[float, Confusion], chosen: float, out: Path) -> Path:
-    c = np.array(sorted(curve))
-    fig, ax = plt.subplots(figsize=(8, 4))
-    for metric, color in (("iou", "#4c78a8"), ("f1", "#54a24b"), ("accuracy", "#9d755d")):
-        ax.plot(c, [curve[k].scores()[metric] for k in c], color=color, label=metric)
-    ax.axvline(chosen, color="red", lw=1, label=f"chosen on validation: {chosen:.2f}")
-    ax.set_xlabel("cloud-probability cut-off: pixels above it are called cloudy")
-    ax.set_ylabel("score on validation day")
-    ax.set_ylim(0, 1)
-    ax.grid(alpha=0.3)
-    ax.legend(loc="lower center")
-    ax.set_title("Baseline 2: choosing the probability cut-off on validation")
     fig.tight_layout()
     fig.savefig(out, dpi=120)
     plt.close(fig)
@@ -146,7 +128,9 @@ def run() -> dict:
     lc = learning_curve(model)
     figs = [
         plot_learning_curve(lc, out_dir / "learning_curve.png"),
-        plot_cutoff_curve(curve, cutoff, out_dir / "validation_cutoff_curve.png"),
+        plot_cutoff_curve(
+            curve, cutoff, out_dir / "validation_cutoff_curve.png", "Baseline 2 (gradient boosting)"
+        ),
         plot_importance(
             train.feature_names,
             imp.importances_mean,

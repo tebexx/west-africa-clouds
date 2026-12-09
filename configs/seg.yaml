@@ -30,12 +30,20 @@ baselines:
     prob_search: [0.05, 0.95, 0.01]   # cloud-probability cut-offs tried on validation
     select_by: iou
 unet:
-  patch_size: 64
-  base_channels: 32
-  depth: 3
+  patch_size: 64              # training crops (64 px = ~190 km); full images at inference
+  base_channels: 32           # channels after the first block, doubled at each level
+  depth: 3                    # down-sampling steps (image sizes must be padded to 2**depth)
   batch_size: 32
-  epochs: 30
+  epochs: 40                  # upper bound: early stopping on the validation day decides
+  patience: 6                 # stop after this many epochs without a better validation loss
+  patches_per_epoch: 6400     # random crops drawn from the train days each epoch
   lr: 1.0e-3
+  weight_decay: 1.0e-4
+  augment: true               # random flips / 90-degree rotations of the crops
+  amp: true                   # mixed precision on the GPU (faster, less memory)
+  norm_pixels: 500000         # train pixels used to compute feature mean / std
+  prob_search: [0.05, 0.95, 0.01]
+  select_by: iou
 # Experiment tracking (local, never committed): runs in mlflow.db, artifacts in mlruns/.
 # Browse with:  mlflow ui --backend-store-uri sqlite:///mlflow.db
 mlflow:

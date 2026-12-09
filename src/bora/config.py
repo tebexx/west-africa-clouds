@@ -157,10 +157,28 @@ class BaselinesConfig(BaseModel):
 class UNetConfig(BaseModel):
     patch_size: int = Field(64, gt=0)
     base_channels: int = Field(32, gt=0)
-    depth: int = Field(3, gt=0)
+    depth: int = Field(3, ge=1, le=5)
     batch_size: int = Field(32, gt=0)
-    epochs: int = Field(30, gt=0)
+    epochs: int = Field(40, gt=0)
+    patience: int = Field(6, gt=0)
+    patches_per_epoch: int = Field(6400, gt=0)
     lr: float = Field(1e-3, gt=0)
+    weight_decay: float = Field(1e-4, ge=0)
+    augment: bool = True
+    amp: bool = True
+    norm_pixels: int = Field(500_000, gt=0)
+    prob_search: tuple[float, float, float] = (0.05, 0.95, 0.01)
+    select_by: Literal["iou", "f1", "accuracy"] = "iou"
+
+    @model_validator(mode="after")
+    def _check(self) -> UNetConfig:
+        if self.patch_size % 2**self.depth:
+            raise ValueError("patch_size must be divisible by 2**depth")
+        _grid(*self.prob_search)
+        return self
+
+    def candidates(self) -> list[float]:
+        return _grid(*self.prob_search)
 
 
 class MlflowConfig(BaseModel):
