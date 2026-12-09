@@ -12,6 +12,7 @@
 Usage::
 
     bora-seg-unet              # GPU if available (much faster), otherwise CPU
+    bora-seg-unet --seed 7     # another seed (outputs go to outputs_dir/unet/seed_7)
 """
 
 from __future__ import annotations
@@ -84,13 +85,22 @@ def train_model(model, train_imgs, val_imgs, ucfg, seed, device) -> tuple[UNet, 
     opt = torch.optim.AdamW(model.parameters(), lr=ucfg.lr, weight_decay=ucfg.weight_decay)
     use_amp = ucfg.amp and device.type == "cuda"
     scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
-    history = {"train_loss": [], "val_loss": [], "val_iou": [], "epoch_seconds": []}
+    # cosine schedule, updated after every batch: the step size shrinks smoothly from lr to ~0
+    # over all planned epochs, so the weights settle instead of bouncing around the minimum
+    steps = ucfg.epochs * len(loader)
+    sched = (
+        torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps)
+        if ucfg.lr_schedule == "cosine"
+        else None
+    )
+    history = {"train_loss": [], "val_loss": [], "val_iou": [], "lr": [], "epoch_seconds": []}
     best_loss, best_state, best_epoch, waited = float("inf"), None, -1, 0
 
     for epoch in range(ucfg.epochs):
         t0 = time.monotonic()
         model.train()
         losses = []
+        lr_epoch = opt.param_groups[0]["lr"]
         for x, y in loader:
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
             opt.zero_grad(set_to_none=True)
@@ -100,6 +110,8 @@ def train_model(model, train_imgs, val_imgs, ucfg, seed, device) -> tuple[UNet, 
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
+            if sched is not None:
+                sched.step()
             losses.append(loss.detach().item())
         val = validate(model, val_imgs, ucfg.amp)
         secs = time.monotonic() - t0
@@ -107,6 +119,7 @@ def train_model(model, train_imgs, val_imgs, ucfg, seed, device) -> tuple[UNet, 
             ("train_loss", float(np.mean(losses))),
             ("val_loss", val["loss"]),
             ("val_iou", val["iou"]),
+            ("lr", lr_epoch),
             ("epoch_seconds", secs),
         ):
             history[key].append(v)
@@ -117,8 +130,9 @@ def train_model(model, train_imgs, val_imgs, ucfg, seed, device) -> tuple[UNet, 
         else:
             waited += 1
         log.info(
-            "epoch %2d  train loss %.4f  val loss %.4f  val IoU %.3f  (%.0f s)%s",
+            "epoch %2d  lr %.1e  train loss %.4f  val loss %.4f  val IoU %.3f  (%.0f s)%s",
             epoch,
+            lr_epoch,
             history["train_loss"][-1],
             val["loss"],
             val["iou"],
@@ -139,6 +153,9 @@ def plot_history(history: dict, out: Path) -> Path:
     a1.plot(ep, history["train_loss"], color="#4c78a8", label="train (random crops)")
     a1.plot(ep, history["val_loss"], color="#e45756", label="validation day")
     a2.plot(ep, history["val_iou"], color="#54a24b", label="validation IoU (cut-off 0.5)")
+    lr_ax = a2.twinx()
+    lr_ax.plot(ep, history["lr"], color="gray", alpha=0.5, label="learning rate")
+    lr_ax.set_ylabel("learning rate", color="gray")
     for a in (a1, a2):
         a.axvline(history["best_epoch"], color="gray", ls=":", label="kept (lowest val. loss)")
         a.set_xlabel("epoch")
@@ -153,10 +170,11 @@ def plot_history(history: dict, out: Path) -> Path:
     return out
 
 
-def run() -> dict:
+def run(seed: int | None = None) -> dict:
     data, seg = load_data_config(), load_seg_config()
+    seed = seg.seed if seed is None else seed
     ucfg = seg.unet
-    _seed_everything(seg.seed)
+    _seed_everything(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     log.info("device: %s", torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU")
     ds = open_cube(data.cube_path)
@@ -165,7 +183,7 @@ def run() -> dict:
 
     # 1. normaliser from train pixels only, then the images
     t0 = time.monotonic()
-    norm = Normalizer.fit(sample_pixels(ds, idx["train"], *feats, ucfg.norm_pixels, seg.seed))
+    norm = Normalizer.fit(sample_pixels(ds, idx["train"], *feats, ucfg.norm_pixels, seed))
     train_imgs = load_split(ds, idx["train"], *feats, norm)
     val_imgs = load_split(ds, idx["val"], *feats, norm)
     log.info(
@@ -181,7 +199,7 @@ def run() -> dict:
     model = UNet(n_feat, ucfg.base_channels, ucfg.depth).to(device)
     log.info("U-Net with %d trainable parameters", count_parameters(model))
     t0 = time.monotonic()
-    model, history = train_model(model, train_imgs, val_imgs, ucfg, seg.seed, device)
+    model, history = train_model(model, train_imgs, val_imgs, ucfg, seed, device)
     train_s = time.monotonic() - t0
     del train_imgs  # free ~1.5 GB before evaluation
 
@@ -199,7 +217,7 @@ def run() -> dict:
     results = {split: evaluate_split(predict, ds, idx[split], seg) for split in ("val", "test")}
 
     # 5. save and log
-    out_dir = seg.outputs_dir / MODEL_NAME
+    out_dir = seg.outputs_dir / MODEL_NAME / f"seed_{seed}"
     out_dir.mkdir(parents=True, exist_ok=True)
     weights = out_dir / "model.pt"
     torch.save(
@@ -219,6 +237,7 @@ def run() -> dict:
     ]
     payload = {
         "model": MODEL_NAME,
+        "seed": seed,
         "parameters": count_parameters(model),
         "best_epoch": history["best_epoch"],
         "epochs_run": len(history["train_loss"]),
@@ -233,7 +252,7 @@ def run() -> dict:
     metrics_json = write_json(out_dir / "metrics.json", payload)
     log_run(
         seg,
-        MODEL_NAME,
+        f"{MODEL_NAME}_seed{seed}",
         params={
             "model": MODEL_NAME,
             **{k: v for k, v in ucfg.model_dump().items() if k != "prob_search"},
@@ -244,19 +263,23 @@ def run() -> dict:
         },
         results=results,
         artifacts=[metrics_json, *figs, weights],
-        tags={"task": "A", "kind": "model"},
-        curves={k: np.asarray(history[k]) for k in ("train_loss", "val_loss", "val_iou")},
+        tags={"task": "A", "kind": "model", "model": MODEL_NAME},
+        curves={k: np.asarray(history[k]) for k in ("train_loss", "val_loss", "val_iou", "lr")},
+        seed=seed,
     )
     log.info("written to %s", out_dir)
     return payload
 
 
 def main(argv: list[str] | None = None) -> None:
-    argparse.ArgumentParser(description=__doc__.split("\n")[0]).parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--seed", type=int, help="default: seed in configs/seg.yaml")
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    p = run()
+    p = run(args.seed)
     print(
-        f"\nU-Net: {p['parameters']:,} parameters, best epoch {p['best_epoch']} of "
+        f"\nU-Net (seed {p['seed']}): {p['parameters']:,} parameters, "
+        f"best epoch {p['best_epoch']} of "
         f"{p['epochs_run']} ({p['train_seconds']:.0f} s on {p['device']}), "
         f"cut-off {p['cutoff']:.2f} (chosen on validation)"
     )

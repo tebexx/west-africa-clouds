@@ -159,8 +159,9 @@ class UNetConfig(BaseModel):
     base_channels: int = Field(32, gt=0)
     depth: int = Field(3, ge=1, le=5)
     batch_size: int = Field(32, gt=0)
-    epochs: int = Field(40, gt=0)
-    patience: int = Field(6, gt=0)
+    epochs: int = Field(30, gt=0)
+    patience: int = Field(10, gt=0)
+    lr_schedule: Literal["cosine", "constant"] = "cosine"
     patches_per_epoch: int = Field(6400, gt=0)
     lr: float = Field(1e-3, gt=0)
     weight_decay: float = Field(1e-4, ge=0)
@@ -194,6 +195,7 @@ class MlflowConfig(BaseModel):
 
 class SegConfig(BaseModel):
     seed: int = 42
+    seeds: list[int] = [42]
     split: SplitConfig
     features: FeaturesConfig
     day_night: DayNightConfig = DayNightConfig()

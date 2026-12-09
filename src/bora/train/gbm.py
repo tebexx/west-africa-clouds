@@ -12,6 +12,7 @@
 Usage::
 
     bora-seg-gbm
+    bora-seg-gbm --seed 7      # another seed (outputs go to outputs_dir/gbm_pixel/seed_7)
 """
 
 from __future__ import annotations
@@ -83,21 +84,22 @@ def plot_importance(names: list[str], mean: np.ndarray, std: np.ndarray, out: Pa
     return out
 
 
-def run() -> dict:
+def run(seed: int | None = None) -> dict:
     data, seg = load_data_config(), load_seg_config()
+    seed = seg.seed if seed is None else seed
     gcfg = seg.baselines.gbm
     ds = open_cube(data.cube_path)
     idx = split_time_indices(ds["time"].values, seg.split)
     feats = (seg.features.channels, seg.features.extra, seg.day_night)
 
     # 1. pixel samples (train and validation are separate days: no leakage into early stopping)
-    train = sample_pixels(ds, idx["train"], *feats, gcfg.max_pixels, seg.seed)
-    val = sample_pixels(ds, idx["val"], *feats, gcfg.val_pixels, seg.seed)
+    train = sample_pixels(ds, idx["train"], *feats, gcfg.max_pixels, seed)
+    val = sample_pixels(ds, idx["val"], *feats, gcfg.val_pixels, seed)
     log.info("pixels: train %d, validation (early stopping) %d", len(train.y), len(val.y))
 
     # 2. fit
     t0 = time.monotonic()
-    model = fit_gbm(train.X, train.y, val.X, val.y, gcfg, seg.seed)
+    model = fit_gbm(train.X, train.y, val.X, val.y, gcfg, seed)
     fit_s = time.monotonic() - t0
     log.info("fitted %d trees in %.0f s", model.n_iter_, fit_s)
 
@@ -116,14 +118,14 @@ def run() -> dict:
     log.info("evaluated val + test in %.0f s", time.monotonic() - t0)
 
     # 5. permutation importance (validation sample, default 0.5 cut-off, IoU = "jaccard")
-    rng = np.random.default_rng(seg.seed)
+    rng = np.random.default_rng(seed)
     sub = rng.choice(len(val.y), min(IMPORTANCE_PIXELS, len(val.y)), replace=False)
     imp = permutation_importance(
-        model, val.X[sub], val.y[sub], scoring="jaccard", n_repeats=3, random_state=seg.seed
+        model, val.X[sub], val.y[sub], scoring="jaccard", n_repeats=3, random_state=seed
     )
 
     # 6. save and log
-    out_dir = seg.outputs_dir / MODEL_NAME
+    out_dir = seg.outputs_dir / MODEL_NAME / f"seed_{seed}"
     out_dir.mkdir(parents=True, exist_ok=True)
     lc = learning_curve(model)
     figs = [
@@ -142,6 +144,7 @@ def run() -> dict:
     joblib.dump(model, model_path)
     payload = {
         "model": MODEL_NAME,
+        "seed": seed,
         "n_trees": int(model.n_iter_),
         "fit_seconds": round(fit_s, 1),
         "train_pixels": len(train.y),
@@ -156,7 +159,7 @@ def run() -> dict:
     metrics_json = write_json(out_dir / "metrics.json", payload)
     log_run(
         seg,
-        MODEL_NAME,
+        f"{MODEL_NAME}_seed{seed}",
         params={
             "model": MODEL_NAME,
             "features": train.feature_names,
@@ -171,7 +174,8 @@ def run() -> dict:
         },
         results=results,
         artifacts=[metrics_json, *figs, model_path],
-        tags={"task": "A", "kind": "baseline"},
+        tags={"task": "A", "kind": "baseline", "model": MODEL_NAME},
+        seed=seed,
         curves={"train_logloss": lc["train"], "val_logloss": lc["val"]},
     )
     log.info("written to %s", out_dir)
@@ -179,9 +183,11 @@ def run() -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    argparse.ArgumentParser(description=__doc__.split("\n")[0]).parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--seed", type=int, help="default: seed in configs/seg.yaml")
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    payload = run()
+    payload = run(args.seed)
     print(
         f"\n{payload['n_trees']} trees ({payload['fit_seconds']:.0f} s), "
         f"cut-off {payload['cutoff']:.2f} (chosen on validation)"

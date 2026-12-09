@@ -1,5 +1,7 @@
 # Task A: cloud segmentation. Filled in during Phase 2.
 seed: 42
+# Learned models are trained once per seed; results are reported as mean +- std over seeds.
+seeds: [42, 7, 2025]
 split:
   # Temporal, not random: adjacent 15-min frames are near-duplicates.
   # Dates are assigned per day; a 1-day gap between splits limits leakage.
@@ -34,8 +36,9 @@ unet:
   base_channels: 32           # channels after the first block, doubled at each level
   depth: 3                    # down-sampling steps (image sizes must be padded to 2**depth)
   batch_size: 32
-  epochs: 40                  # upper bound: early stopping on the validation day decides
-  patience: 6                 # stop after this many epochs without a better validation loss
+  epochs: 30                  # the learning rate decays to ~0 over these epochs
+  patience: 10                # safety stop after this many epochs without a better validation loss
+  lr_schedule: cosine         # cosine: large steps first, small at the end; constant: fixed lr
   patches_per_epoch: 6400     # random crops drawn from the train days each epoch
   lr: 1.0e-3
   weight_decay: 1.0e-4

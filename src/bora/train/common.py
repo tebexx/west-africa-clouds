@@ -58,6 +58,7 @@ def log_run(
     artifacts: list[Path],
     tags: dict[str, str],
     curves: dict[str, np.ndarray] | None = None,
+    seed: int | None = None,
 ) -> str:
     """One MLflow run: parameters, final metrics per split, per-step curves, files.
 
@@ -69,7 +70,7 @@ def log_run(
     common = {
         "val_days": [str(d) for d in seg.split.val_days],
         "test_days": [str(d) for d in seg.split.test_days],
-        "seed": seg.seed,
+        "seed": seg.seed if seed is None else seed,
     }
     with start_run(seg.mlflow, name, tags=tags) as run:
         mlflow.log_params({**params, **common})

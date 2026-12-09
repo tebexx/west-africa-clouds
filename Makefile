@@ -33,8 +33,8 @@ cube:               ## Phase 1: build (or resume) the data cube, then summarise 
 	bora-build-cube
 	bora-cube-summary
 
-train-seg:          ## Phase 2
-	@echo "not implemented yet (Phase 2)"; exit 1
+train-seg:          ## Phase 2: threshold, gradient boosting and U-Net (every seed), then summary
+	bora-seg-train-all
 
 train-nowcast:      ## Phase 3
 	@echo "not implemented yet (Phase 3)"; exit 1
