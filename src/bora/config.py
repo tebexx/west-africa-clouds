@@ -104,6 +104,36 @@ class DayNightConfig(BaseModel):
     night_min_sza: float = Field(90.0, gt=0, le=180)
 
 
+def _grid(start: float, stop: float, step: float) -> list[float]:
+    """Inclusive grid ``start, start + step, ..., stop`` without float drift."""
+    if not (step > 0 and stop > start):
+        raise ValueError(f"invalid search grid {(start, stop, step)}")
+    n = round((stop - start) / step)
+    return [round(start + i * step, 10) for i in range(n + 1)]
+
+
+class GBMConfig(BaseModel):
+    max_iter: int = Field(500, gt=0)
+    learning_rate: float = Field(0.1, gt=0)
+    max_leaf_nodes: int = Field(31, gt=1)
+    n_iter_no_change: int = Field(10, gt=0)
+    max_pixels: int = Field(2_000_000, gt=0)
+    val_pixels: int = Field(1_000_000, gt=0)
+    prob_search: tuple[float, float, float] = (0.05, 0.95, 0.01)
+    select_by: Literal["iou", "f1", "accuracy"] = "iou"
+
+    @field_validator("prob_search")
+    @classmethod
+    def _check_search(cls, v: tuple[float, float, float]) -> tuple[float, float, float]:
+        _grid(*v)
+        if not (v[0] > 0 and v[1] < 1):
+            raise ValueError("probability cut-offs must be inside (0, 1)")
+        return v
+
+    def candidates(self) -> list[float]:
+        return _grid(*self.prob_search)
+
+
 class ThresholdConfig(BaseModel):
     ir108_k: float = Field(gt=150, lt=350)
     search_k: tuple[float, float, float] = (230.0, 300.0, 1.0)  # start, stop (inclusive), step
@@ -112,21 +142,11 @@ class ThresholdConfig(BaseModel):
     @field_validator("search_k")
     @classmethod
     def _check_search(cls, v: tuple[float, float, float]) -> tuple[float, float, float]:
-        start, stop, step = v
-        if not (step > 0 and stop > start):
-            raise ValueError(f"invalid threshold search {v}")
+        _grid(*v)
         return v
 
     def candidates(self) -> list[float]:
-        start, stop, step = self.search_k
-        n = round((stop - start) / step)
-        return [start + i * step for i in range(n + 1)]
-
-
-class GBMConfig(BaseModel):
-    max_iter: int = Field(300, gt=0)
-    learning_rate: float = Field(0.1, gt=0)
-    max_pixels: int = Field(2_000_000, gt=0)
+        return _grid(*self.search_k)
 
 
 class BaselinesConfig(BaseModel):

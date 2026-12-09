@@ -93,3 +93,13 @@ def test_evaluate_split_scores_every_labelled_pixel():
     r = evaluate_split(lambda b: b.features[:, 0] < 250.0, ds, np.arange(nt), seg)
     assert r["all"]["pixels"] == nt * ny * nx - 1
     assert r["all"]["iou"] == 1.0 and r["day"]["pixels"] == r["all"]["pixels"]
+
+
+def test_error_classes():
+    from bora.evaluate.error_maps import CLEAR_OK, CLOUD_OK, FALSE_ALARM, MISSED, error_classes
+
+    cm = np.array([2, 0, 1, 2, 3])
+    pred = np.array([True, False, True, False, True])
+    out = error_classes(cm, pred)
+    assert list(out[:4]) == [CLOUD_OK, CLEAR_OK, FALSE_ALARM, MISSED]
+    assert np.isnan(out[4])  # Cloud Mask "no data": not scored

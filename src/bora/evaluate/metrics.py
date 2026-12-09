@@ -9,6 +9,7 @@ Positive class = cloudy (label 1). Pixels without a label must be removed before
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -80,6 +81,27 @@ class Scoreboard:
         return {
             g: {**c.scores(), "pixels": c.n, "counts": asdict(c)} for g, c in self.counts.items()
         }
+
+
+def sweep(
+    score: np.ndarray, label: np.ndarray, cutoffs: Sequence[float], cloudy_if: str = "above"
+) -> dict[float, Confusion]:
+    """Confusion counts for every cut-off applied to the same labelled pixels.
+
+    ``score`` is any per-pixel number (a temperature, a cloud probability); a pixel is called
+    cloudy when ``score >= cutoff`` (``cloudy_if="above"``) or ``score < cutoff`` ("below").
+    """
+    if cloudy_if not in ("above", "below"):
+        raise ValueError("cloudy_if must be 'above' or 'below'")
+    score = np.asarray(score, dtype=np.float32)
+    y = np.asarray(label).astype(bool)
+    above = cloudy_if == "above"
+    return {float(c): Confusion.from_arrays(y, score >= c if above else score < c) for c in cutoffs}
+
+
+def best_cutoff(curve: dict[float, Confusion], metric: str = "iou") -> float:
+    """Cut-off with the highest ``metric``; ties go to the smallest cut-off."""
+    return max(sorted(curve), key=lambda c: curve[c].scores()[metric])
 
 
 def flat_metrics(results: dict[str, dict], prefix: str = "") -> dict[str, float]:

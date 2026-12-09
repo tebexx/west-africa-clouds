@@ -68,6 +68,7 @@ bora-quicklook = "bora.evaluate.quicklook:main"
 bora-cube-summary = "bora.preprocess.cube:main"
 bora-build-cube = "bora.ingest.pipeline:main"
 bora-seg-threshold = "bora.train.threshold:main"
+bora-seg-gbm = "bora.train.gbm:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bora"]
@@ -79,6 +80,8 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "NPY", "PTH", "RUF"]
+# X / X_val for feature matrices: the scikit-learn convention
+ignore = ["N803", "N806"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

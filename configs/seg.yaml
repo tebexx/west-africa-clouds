@@ -21,9 +21,14 @@ baselines:
     search_k: [230.0, 300.0, 1.0]   # candidates tried on validation: start, stop (inclusive), step
     select_by: iou
   gbm:
-    max_iter: 300
+    max_iter: 500               # upper bound: early stopping on the validation day decides
     learning_rate: 0.1
-    max_pixels: 2000000   # subsample for CPU training
+    max_leaf_nodes: 31
+    n_iter_no_change: 10        # stop when validation loss has not improved for this many trees
+    max_pixels: 2000000         # training pixels sampled from the train days (CPU)
+    val_pixels: 1000000         # validation pixels used for early stopping
+    prob_search: [0.05, 0.95, 0.01]   # cloud-probability cut-offs tried on validation
+    select_by: iou
 unet:
   patch_size: 64
   base_channels: 32
