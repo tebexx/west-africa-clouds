@@ -3,9 +3,15 @@ seed: 42
 split:
   # Temporal, not random: adjacent 15-min frames are near-duplicates.
   # Dates are assigned per day; a 1-day gap between splits limits leakage.
-  train_days: []
-  val_days: []
-  test_days: []
+  # 7 Aug and 2 Sep are left out on purpose (gap days between splits).
+  train_days: [2025-08-04, 2025-08-05, 2025-08-06,
+               2025-08-28, 2025-08-29, 2025-08-30, 2025-08-31, 2025-09-01]
+  val_days: [2025-09-03]                          # includes the least cloudy slot (18%)
+  test_days: [2025-08-08, 2025-08-09, 2025-08-10] # the easterly wave that became Hurricane Erin
+# Day / night by solar zenith angle (degrees); in between = twilight. Metrics are reported per class.
+day_night:
+  day_max_sza: 80.0
+  night_min_sza: 90.0
 features:
   channels: [VIS006, VIS008, IR_016, IR_039, WV_062, WV_073, IR_087, IR_097, IR_108, IR_120, IR_134]
   extra: [solar_zenith, ir108_minus_ir120, ir039_minus_ir108]

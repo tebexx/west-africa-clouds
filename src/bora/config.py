@@ -5,7 +5,7 @@ Every script takes its parameters from these models: no hardcoded paths or IDs e
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
@@ -76,6 +76,66 @@ class AreaConfig(BaseModel):
         return v
 
 
+class SplitConfig(BaseModel):
+    """Days (UTC dates) of each split. Days not listed anywhere are left out (gap days)."""
+
+    train_days: list[date]
+    val_days: list[date]
+    test_days: list[date]
+
+    @model_validator(mode="after")
+    def _check_disjoint(self) -> SplitConfig:
+        sets = [set(self.train_days), set(self.val_days), set(self.test_days)]
+        if not all(sets):
+            raise ValueError("every split needs at least one day")
+        if (sets[0] & sets[1]) or (sets[0] & sets[2]) or (sets[1] & sets[2]):
+            raise ValueError("a day cannot belong to two splits")
+        return self
+
+
+class FeaturesConfig(BaseModel):
+    channels: list[str]
+    extra: list[str] = []
+
+
+class DayNightConfig(BaseModel):
+    day_max_sza: float = Field(80.0, gt=0, le=90)
+    night_min_sza: float = Field(90.0, gt=0, le=180)
+
+
+class ThresholdConfig(BaseModel):
+    ir108_k: float = Field(gt=150, lt=350)
+
+
+class GBMConfig(BaseModel):
+    max_iter: int = Field(300, gt=0)
+    learning_rate: float = Field(0.1, gt=0)
+    max_pixels: int = Field(2_000_000, gt=0)
+
+
+class BaselinesConfig(BaseModel):
+    threshold: ThresholdConfig
+    gbm: GBMConfig = GBMConfig()
+
+
+class UNetConfig(BaseModel):
+    patch_size: int = Field(64, gt=0)
+    base_channels: int = Field(32, gt=0)
+    depth: int = Field(3, gt=0)
+    batch_size: int = Field(32, gt=0)
+    epochs: int = Field(30, gt=0)
+    lr: float = Field(1e-3, gt=0)
+
+
+class SegConfig(BaseModel):
+    seed: int = 42
+    split: SplitConfig
+    features: FeaturesConfig
+    day_night: DayNightConfig = DayNightConfig()
+    baselines: BaselinesConfig
+    unet: UNetConfig = UNetConfig()
+
+
 def _read_yaml(path: Path) -> dict:
     with path.open(encoding="utf-8") as f:
         return yaml.safe_load(f)
@@ -87,3 +147,7 @@ def load_data_config(path: Path | str = CONFIG_DIR / "data.yaml") -> DataConfig:
 
 def load_area_config(path: Path | str = CONFIG_DIR / "area.yaml") -> AreaConfig:
     return AreaConfig.model_validate(_read_yaml(Path(path)))
+
+
+def load_seg_config(path: Path | str = CONFIG_DIR / "seg.yaml") -> SegConfig:
+    return SegConfig.model_validate(_read_yaml(Path(path)))
