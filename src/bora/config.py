@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -105,6 +106,21 @@ class DayNightConfig(BaseModel):
 
 class ThresholdConfig(BaseModel):
     ir108_k: float = Field(gt=150, lt=350)
+    search_k: tuple[float, float, float] = (230.0, 300.0, 1.0)  # start, stop (inclusive), step
+    select_by: Literal["iou", "f1", "accuracy"] = "iou"
+
+    @field_validator("search_k")
+    @classmethod
+    def _check_search(cls, v: tuple[float, float, float]) -> tuple[float, float, float]:
+        start, stop, step = v
+        if not (step > 0 and stop > start):
+            raise ValueError(f"invalid threshold search {v}")
+        return v
+
+    def candidates(self) -> list[float]:
+        start, stop, step = self.search_k
+        n = round((stop - start) / step)
+        return [start + i * step for i in range(n + 1)]
 
 
 class GBMConfig(BaseModel):
@@ -127,6 +143,17 @@ class UNetConfig(BaseModel):
     lr: float = Field(1e-3, gt=0)
 
 
+class MlflowConfig(BaseModel):
+    tracking_db: Path = Path("mlflow.db")
+    artifact_dir: Path = Path("mlruns")
+    experiment: str
+
+    @field_validator("tracking_db", "artifact_dir")
+    @classmethod
+    def _resolve(cls, v: Path) -> Path:
+        return v if v.is_absolute() else PROJECT_ROOT / v
+
+
 class SegConfig(BaseModel):
     seed: int = 42
     split: SplitConfig
@@ -134,6 +161,13 @@ class SegConfig(BaseModel):
     day_night: DayNightConfig = DayNightConfig()
     baselines: BaselinesConfig
     unet: UNetConfig = UNetConfig()
+    mlflow: MlflowConfig
+    outputs_dir: Path = Path("outputs/task_a")
+
+    @field_validator("outputs_dir")
+    @classmethod
+    def _resolve(cls, v: Path) -> Path:
+        return v if v.is_absolute() else PROJECT_ROOT / v
 
 
 def _read_yaml(path: Path) -> dict:

@@ -17,7 +17,9 @@ features:
   extra: [solar_zenith, ir108_minus_ir120, ir039_minus_ir108]
 baselines:
   threshold:
-    ir108_k: 270.0
+    ir108_k: 270.0              # starting value; the one used is chosen on the validation days
+    search_k: [230.0, 300.0, 1.0]   # candidates tried on validation: start, stop (inclusive), step
+    select_by: iou
   gbm:
     max_iter: 300
     learning_rate: 0.1
@@ -29,3 +31,11 @@ unet:
   batch_size: 32
   epochs: 30
   lr: 1.0e-3
+# Experiment tracking (local, never committed): runs in mlflow.db, artifacts in mlruns/.
+# Browse with:  mlflow ui --backend-store-uri sqlite:///mlflow.db
+mlflow:
+  tracking_db: mlflow.db
+  artifact_dir: mlruns
+  experiment: task_a_cloud_segmentation
+# Metrics (JSON) and figures written by the training scripts
+outputs_dir: outputs/task_a

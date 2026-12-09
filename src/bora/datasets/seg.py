@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -108,6 +108,42 @@ class PixelSample:
     feature_names: list[str]
 
 
+@dataclass
+class Block:
+    """A few consecutive slots of one split, as image-shaped arrays."""
+
+    time_index: np.ndarray  # (t,) positions on the cube time axis
+    features: np.ndarray  # (t, feature, y, x) float32
+    label: np.ndarray  # (t, y, x) float32: 1 cloudy, 0 clear, NaN no label
+    illumination: np.ndarray  # (t, y, x) uint8
+
+
+def iter_blocks(
+    ds: xr.Dataset,
+    time_idx: np.ndarray,
+    channels: Sequence[str],
+    extra: Sequence[str],
+    day_night: DayNightConfig,
+    slots_per_read: int = 48,
+) -> Iterator[Block]:
+    """Read the given timesteps ``slots_per_read`` at a time (~150 MB per block).
+
+    Used both to sample training pixels and to evaluate a whole split, so memory use does not
+    grow with the number of slots.
+    """
+    cube_channels = [str(c) for c in ds["channel"].values]
+    for start in range(0, len(time_idx), slots_per_read):
+        idx = np.asarray(time_idx[start : start + slots_per_read])
+        raw = ds[["seviri", "cloud_mask", "solar_zenith"]].isel(time=idx).load()
+        sza = raw["solar_zenith"].values
+        yield Block(
+            time_index=idx,
+            features=build_features(raw["seviri"].values, cube_channels, sza, channels, extra),
+            label=cloud_label(raw["cloud_mask"].values),
+            illumination=illumination(sza, day_night),
+        )
+
+
 def sample_pixels(
     ds: xr.Dataset,
     time_idx: np.ndarray,
@@ -120,32 +156,23 @@ def sample_pixels(
 ) -> PixelSample:
     """Random labelled pixels from the given timesteps (the same number from each slot).
 
-    The cube is read ``slots_per_read`` timesteps at a time (~150 MB), so memory use does not grow
-    with the number of slots. ``max_pixels=None`` keeps every labelled pixel.
+    Taking the same number from every slot keeps hours of the day, and day vs night, balanced as
+    in the data. ``max_pixels=None`` keeps every labelled pixel.
     """
     rng = np.random.default_rng(seed)
-    cube_channels = [str(c) for c in ds["channel"].values]
     names = feature_names(channels, extra)
-    n_pix = ds.sizes["y"] * ds.sizes["x"]
     per_slot = None if max_pixels is None else max(1, max_pixels // max(1, len(time_idx)))
 
     parts: dict[str, list[np.ndarray]] = {"X": [], "y": [], "ill": [], "t": []}
-    for start in range(0, len(time_idx), slots_per_read):
-        idx = np.asarray(time_idx[start : start + slots_per_read])
-        block = ds[["seviri", "cloud_mask", "solar_zenith"]].isel(time=idx).load()
-        sza = block["solar_zenith"].values
-        feats = build_features(block["seviri"].values, cube_channels, sza, channels, extra)
-        labels = cloud_label(block["cloud_mask"].values)
-        ill = illumination(sza, day_night)
-        for k, t in enumerate(idx):
-            lab = labels[k].ravel()
-            ok = np.flatnonzero(~np.isnan(lab))
+    for block in iter_blocks(ds, time_idx, channels, extra, day_night, slots_per_read):
+        for k, t in enumerate(block.time_index):
+            lab = block.label[k].ravel()
+            ok = np.flatnonzero(~np.isnan(lab))  # pixels without a label are never used
             if per_slot is not None and ok.size > per_slot:
                 ok = rng.choice(ok, per_slot, replace=False)
-            f = feats[k].reshape(len(names), n_pix)[:, ok].T
-            parts["X"].append(f)
+            parts["X"].append(block.features[k].reshape(len(names), -1)[:, ok].T)
             parts["y"].append(lab[ok].astype(np.uint8))
-            parts["ill"].append(ill[k].ravel()[ok])
+            parts["ill"].append(block.illumination[k].ravel()[ok])
             parts["t"].append(np.full(ok.size, t, dtype=np.int32))
     return PixelSample(
         X=np.concatenate(parts["X"]),
