@@ -55,3 +55,8 @@ mlflow:
   experiment: task_a_cloud_segmentation
 # Metrics (JSON) and figures written by the training scripts
 outputs_dir: outputs/task_a
+# Figures for the README: committed, so derived images only (never numerical data)
+figures_dir: docs/figures
+error_map_slots:              # test slots compared model by model in the README
+  - "2025-08-09T14:00"        # afternoon: broken convection over Senegal and Gambia
+  - "2025-08-10T03:00"        # night: clear patches between storms

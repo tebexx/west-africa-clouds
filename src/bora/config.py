@@ -203,8 +203,10 @@ class SegConfig(BaseModel):
     unet: UNetConfig = UNetConfig()
     mlflow: MlflowConfig
     outputs_dir: Path = Path("outputs/task_a")
+    figures_dir: Path = Path("docs/figures")  # README figures (committed; derived images only)
+    error_map_slots: list[str] = []  # test slots shown side by side for every model
 
-    @field_validator("outputs_dir")
+    @field_validator("outputs_dir", "figures_dir")
     @classmethod
     def _resolve(cls, v: Path) -> Path:
         return v if v.is_absolute() else PROJECT_ROOT / v

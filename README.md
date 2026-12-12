@@ -11,7 +11,7 @@
 |---|---|---|
 | 0 | Repo, CI, single-file download | ✅ done |
 | 1 | Ingestion + Zarr data cube | ✅ done: 1344/1344 timesteps, 1.6 GB |
-| 2 | Task A: cloud segmentation | ⚪ |
+| 2 | Task A: cloud segmentation | 🟡 results in; error analysis and cards next |
 | 3 | Task B: nowcasting 0-60 min | ⚪ |
 | 4 | FastAPI service, Docker, MLflow | ⚪ |
 | 5 | Documentation | ⚪ |
@@ -45,7 +45,7 @@ Periods: two weeks at the peak of the 2025 West African monsoon (`configs/data.y
   less after Zarr compression), so raw files are deleted right after they are added to the cube (`download.keep_raw`).
 - **One Zarr chunk per timestep**: the build is parallel (3 worker processes) and resumable
   (slots already written are skipped), and a run that is interrupted is simply started again.
-- **Temporal split**, not random (see Phase 2).
+- **Temporal split by whole days**, not random (see [Evaluation design](#evaluation-design)).
 
 ## Data cube (Phase 1)
 
@@ -72,6 +72,99 @@ bora-build-cube --dry-run        # what would be downloaded
 bora-build-cube                  # build / resume the cube (hours)
 bora-cube-summary                # what the cube contains
 bora-quicklook --time 2025-08-08T21:15   # map of one slot
+```
+
+## Task A: cloud segmentation (Phase 2)
+
+**Question:** from the 11 SEVIRI channels of one 15-min slot, which pixels are cloudy?
+**Labels:** the operational EUMETSAT Cloud Mask (CLM), class *cloudy* vs *clear* (water or land).
+
+> **Honesty note.** The labels are themselves the output of an algorithm (mostly per-pixel threshold tests),
+> not ground truth. The models therefore learn to *emulate* the CLM, and "error" below means "disagreement
+> with the CLM". The value of this task is the pipeline and the evaluation, not beating the CLM.
+
+### Evaluation design
+
+![Temporal split](docs/figures/task_a_split.png)
+
+- **Split by whole UTC days, never by random pixels.** Two slots 15 min apart are almost the same image,
+  so a random split would put near-copies of the test pixels in the training set and inflate every score.
+- **A gap day** (unused) separates the training days from the test and validation days, so that a weather
+  system crossing midnight cannot be seen on both sides.
+- **Train:** 4-6 Aug and 28 Aug-1 Sep (8 days, 768 slots). **Test:** 8-10 Aug, which includes the
+  tropical wave that later became Hurricane Erin. **Validation:** 3 Sep, a much clearer day (45 % cloudy
+  against 77 % in training), on purpose: model choices must also hold when the weather changes.
+- **The validation day is used for every choice:** the IR10.8 threshold, the probability cut-off of each
+  model, early stopping. The test days are used once, at the end.
+- **Metric: IoU of the cloudy class** (intersection over union), with F1, precision, recall and accuracy in
+  `metrics.json`. Accuracy alone would mislead: with 83 % of test pixels cloudy, a model that answers
+  "cloudy" everywhere is 83 % accurate. That **"always cloudy" reference** is reported next to every score.
+- **Scores by illumination** (solar zenith angle): day (≤ 80°), twilight, night (≥ 90°), because the visible
+  channels carry no signal at night.
+- **Learned models are trained with 3 seeds** (42, 7, 2025) and reported as mean ± standard deviation, to
+  separate real differences from training noise.
+
+### Models
+
+| Model | What it sees | Size / cost |
+|---|---|---|
+| Threshold on IR10.8 | one channel, one pixel: cloudy if colder than T; T = 291 K chosen on validation | 1 number |
+| Gradient boosting (scikit-learn `HistGradientBoostingClassifier`) | 14 features of one pixel: 11 channels, solar zenith, IR10.8−IR12.0, IR3.9−IR10.8 | ~100 trees, 2 M training pixels, ~7 s on CPU |
+| U-Net (PyTorch) | the same 14 features on 64 × 64 crops, so each pixel's neighbourhood too | 1.9 M parameters, ~160 s on an RTX 3060 Ti |
+
+### Results on the test days
+
+| IoU of the cloudy class | all | day | twilight | night |
+|---|---|---|---|---|
+| "Always cloudy" (reference) | 0.830 | 0.787 | 0.806 | 0.875 |
+| Threshold on IR10.8 (291 K) | 0.911 | 0.893 | 0.865 | 0.931 |
+| Gradient boosting, 3 seeds | 0.942 ± 0.001 | 0.929 ± 0.001 | 0.925 ± 0.002 | 0.955 ± 0.001 |
+| **U-Net, 3 seeds** | **0.955 ± 0.001** | **0.936 ± 0.001** | **0.950 ± 0.000** | **0.972 ± 0.000** |
+
+![Error by model and illumination](docs/figures/task_a_results.png)
+
+- **Each step removes a large share of the remaining errors.** Error (1 − IoU) goes 8.9 % → 5.8 % → 4.5 %
+  (−35 %, then −22 %).
+- **The U-Net gain over gradient boosting (0.013 IoU) is about 10× the seed-to-seed spread (0.001)**, and it
+  holds in every illumination group and on the validation day too (0.828 → 0.851). It is largest at
+  night (−38 % errors) and at twilight (−33 %), smallest by day (−10 %).
+- **Why context helps:** a pixel at the edge of a cloud, or under thin cirrus, is ambiguous on its own; its
+  neighbours tell the U-Net whether it belongs to a cloud. The gradient-boosting model only sees one pixel.
+- **Gradient-boosting feature importance** (drop in validation IoU when a feature is shuffled):
+  IR9.7 (0.45) ≫ IR12.0 (0.11), VIS0.6 (0.10), IR8.7, IR10.8. Shuffling one IR channel while its correlated
+  neighbours stay intact underestimates their shared role, so this ranks unique, not total, information.
+- Validation-day scores are lower for every model (U-Net 0.851): with fewer, thinner clouds, edges and
+  broken clouds weigh more. Full tables: `outputs/task_a/summary.md`, built by `bora-seg-summary`.
+
+### Where the models disagree with the Cloud Mask
+
+![Error maps on two test slots](docs/figures/task_a_error_maps.png)
+
+Orange: called cloudy but clear in the CLM; magenta: called clear but cloudy.
+- **Night, 10 Aug 03:08 UTC (bottom row).** Clear land cools below the 291 K threshold at night, so the threshold
+  paints large false alarms (8.6 % of pixels); gradient boosting halves them using channel differences;
+  the U-Net keeps only thin rims (2.2 %).
+- **Afternoon, 9 Aug 14:07 UTC (top row).** Errors are concentrated on the edges of the broken convection
+  over Senegal and Gambia, where the label itself is least certain; the three models make similar mistakes
+  there, and the U-Net has the fewest false alarms (3.0 %).
+
+### A training lesson: the learning-rate schedule
+
+![Constant vs cosine learning rate](docs/figures/task_a_lr_schedule.png)
+
+The first U-Net run used a constant learning rate: the validation loss jumped from epoch to epoch, early
+stopping kept a lucky epoch, and the U-Net only tied gradient boosting (test IoU 0.945 vs 0.942).
+With a **cosine decay** (large steps first, small at the end) the weights settle, the best epoch moves to the
+end of training (24-29 of 30), and the same architecture wins clearly (0.955). The training procedure mattered
+as much as the architecture, and a single run would not have shown it.
+
+### Reproduce
+
+```bash
+bora-seg-train-all     # threshold, then gradient boosting and U-Net for every seed (~15 min with a GPU)
+bora-seg-summary       # mean ± std table → outputs/task_a/summary.md
+bora-seg-figures       # the figures above → docs/figures/
+mlflow ui --backend-store-uri sqlite:///mlflow.db   # every run, with parameters and curves
 ```
 
 ## How to reproduce
