@@ -11,7 +11,7 @@
 |---|---|---|
 | 0 | Repo, CI, single-file download | ✅ done |
 | 1 | Ingestion + Zarr data cube | ✅ done: 1344/1344 timesteps, 1.6 GB |
-| 2 | Task A: cloud segmentation | 🟡 results and error analysis in; data/model cards next |
+| 2 | Task A: cloud segmentation | ✅ done: U-Net test IoU 0.955 ± 0.001 (3 seeds) |
 | 3 | Task B: nowcasting 0-60 min | ⚪ |
 | 4 | FastAPI service, Docker, MLflow | ⚪ |
 | 5 | Documentation | ⚪ |
@@ -78,6 +78,8 @@ bora-quicklook --time 2025-08-08T21:15   # map of one slot
 
 **Question:** from the 11 SEVIRI channels of one 15-min slot, which pixels are cloudy?
 **Labels:** the operational EUMETSAT Cloud Mask (CLM), class *cloudy* vs *clear* (water or land).
+
+Details: [data card](docs/data_card.md) · [model card](docs/model_card.md).
 
 > **Honesty note.** The labels are themselves the output of an algorithm (mostly per-pixel threshold tests),
 > not ground truth. The models therefore learn to *emulate* the CLM, and "error" below means "disagreement
