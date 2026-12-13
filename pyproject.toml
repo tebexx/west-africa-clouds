@@ -73,6 +73,7 @@ bora-seg-unet = "bora.train.unet:main"
 bora-seg-summary = "bora.evaluate.summary:main"
 bora-seg-train-all = "bora.train.all_task_a:main"
 bora-seg-figures = "bora.evaluate.task_a_figures:main"
+bora-seg-errors = "bora.evaluate.error_analysis:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bora"]

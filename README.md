@@ -11,7 +11,7 @@
 |---|---|---|
 | 0 | Repo, CI, single-file download | ✅ done |
 | 1 | Ingestion + Zarr data cube | ✅ done: 1344/1344 timesteps, 1.6 GB |
-| 2 | Task A: cloud segmentation | 🟡 results in; error analysis and cards next |
+| 2 | Task A: cloud segmentation | 🟡 results and error analysis in; data/model cards next |
 | 3 | Task B: nowcasting 0-60 min | ⚪ |
 | 4 | FastAPI service, Docker, MLflow | ⚪ |
 | 5 | Documentation | ⚪ |
@@ -148,6 +148,48 @@ Orange: called cloudy but clear in the CLM; magenta: called clear but cloudy.
   over Senegal and Gambia, where the label itself is least certain; the three models make similar mistakes
   there, and the U-Net has the fewest false alarms (3.0 %).
 
+### Error analysis: when, where, and the worst cases
+
+`bora-seg-errors` scores every model on each of the 288 test slots separately and counts, for every pixel,
+how often it is wrong. Per-slot numbers: `outputs/task_a/error_analysis/per_slot.csv`.
+
+![Error by hour of the day](docs/figures/task_a_error_by_hour.png)
+
+- **Dawn is the threshold's weak point.** Its error peaks at 06-07 UTC (15 %), almost all false alarms:
+  clear land is coldest just before sunrise and drops below 291 K. Gradient boosting halves the peak;
+  the U-Net hardly shows it, because channel differences and neighbouring pixels separate cold ground from cloud.
+- **Afternoons are hard for every model** (12-18 UTC, U-Net error 6-8 % against 2-4 % at night). This is when
+  convection is most active over land: many small, growing clouds and long, broken edges.
+- **A spike at about 18:30 UTC on all three days is mostly in the labels.** In that slot the CLM's cloud
+  cover drops at once (e.g. 9 Aug: 83 % → 80 %) while the scene barely changes, and every model jumps to
+  false alarms. It happens when the mean solar zenith angle crosses ~80°, which is consistent with the CLM
+  switching between its daytime and twilight tests. The models, trained on the CLM, cannot predict a
+  change of algorithm, so part of the twilight "error" is label noise, not model error.
+
+![Error frequency maps](docs/figures/task_a_error_frequency.png)
+
+- **The threshold's false alarms follow the terrain** (south-east, towards the Guinea highlands, where nights
+  are coldest) and **its misses sit over the ocean north-west**, where low marine clouds are warmer than 291 K.
+- **The learned models share one hot spot: the northern Senegal coast** (~15-16°N). Coastal pixels mix sea and
+  land, whose temperature and reflectance differ strongly, and this coast is also where Saharan dust often leaves the continent in summer,
+  a known source of confusion for cloud masks. We have not verified the dust explanation on these days.
+- U-Net false alarms on land: 2.5 % of slots per pixel (gradient boosting 4.2 %, threshold 6.7 %).
+
+![The three worst test slots for the U-Net](docs/figures/task_a_worst_slots.png)
+
+The three slots where the U-Net disagrees most with the CLM (at least 6 h apart, to show different events):
+
+1. **8 Aug 17:07 UTC (IoU 0.89).** Over the ocean north-west the three models disagree with each other: the
+   threshold misses the warm low clouds, gradient boosting calls the whole area cloudy, the U-Net falls in
+   between. The CLM sees a broken, low cloud field here; this is the hardest kind of scene for every method.
+2. **10 Aug 16:22 UTC (IoU 0.90).** Afternoon convection over land: errors are a fringe around hundreds of
+   small clouds. Here the U-Net's spatial context helps the most (false alarms 3.9 % vs 4.7 % and 6.1 %).
+3. **9 Aug 18:38 UTC (IoU 0.91).** Just after the CLM's twilight switch: all models report cloud over the
+   ocean where the CLM now says clear (false alarms 8.1 % for both learned models). This is the label effect
+   described above.
+
+Even in the worst slot the U-Net keeps an IoU of 0.89: there are no catastrophic failures in the test days.
+
 ### A training lesson: the learning-rate schedule
 
 ![Constant vs cosine learning rate](docs/figures/task_a_lr_schedule.png)
@@ -164,6 +206,7 @@ as much as the architecture, and a single run would not have shown it.
 bora-seg-train-all     # threshold, then gradient boosting and U-Net for every seed (~15 min with a GPU)
 bora-seg-summary       # mean ± std table → outputs/task_a/summary.md
 bora-seg-figures       # the figures above → docs/figures/
+bora-seg-errors        # error analysis: per-slot table, error maps by hour and place, worst slots
 mlflow ui --backend-store-uri sqlite:///mlflow.db   # every run, with parameters and curves
 ```
 
