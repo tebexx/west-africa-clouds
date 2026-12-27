@@ -1,7 +1,7 @@
 # Literature and tools
 
-Reading list to start from. For each entry, write 3 lines: what it does, what we take from it, its limits.
-Verify each reference (authors, year, venue) before citing it in the README.
+> **Work in progress:** this is the reading list for Phase 3 (nowcasting). Summaries will be added as each
+> entry is read; references are still to be verified.
 
 ## Nowcasting
 - [ ] **pysteps** (Pulkkinen et al., 2019, GMD): open-source radar nowcasting library: optical flow, extrapolation, STEPS ensembles.

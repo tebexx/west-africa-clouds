@@ -1,9 +1,20 @@
-# Bora: ML nowcasting of West African storms from Meteosat data
+# Bora: machine learning on Meteosat data over West Africa
 
-> Cloud segmentation and 0-60 min IR nowcasting over the Senegal coast, where Sahelian storms
-> leave Africa for the Atlantic, from raw Meteosat SEVIRI data to a containerised inference API.
+> **🚧 Work in progress.** Done: the data pipeline and cloud segmentation, with full evaluation.
+> Next: 0-60 min nowcasting, then a containerised inference API.
 
-*(Hero GIF: nowcast vs observation on a convective event. Coming in Phase 3.)*
+Bora turns raw Meteosat SEVIRI images of the Senegal coast, where Sahelian storms leave Africa for the
+Atlantic, into an analysis-ready data cube, and trains and compares models on it.
+
+- **Data pipeline:** ~360 GB of raw satellite files streamed into a 1.6 GB Zarr cube, 1344/1344 time slots.
+- **Cloud segmentation:** a U-Net reaches IoU **0.955 ± 0.001** on held-out days, against 0.942 for gradient
+  boosting, 0.911 for a physical threshold and 0.830 for "always cloudy". Labels are EUMETSAT's operational
+  Cloud Mask, so this measures agreement with that product, not with ground truth.
+
+![Cloud segmentation error maps: threshold, gradient boosting and U-Net](docs/figures/task_a_error_maps.png)
+
+*Where each model disagrees with the EUMETSAT Cloud Mask on two test slots
+([details](#where-the-models-disagree-with-the-cloud-mask)). Contains modified EUMETSAT Meteosat data 2025.*
 
 ## Status
 
@@ -12,9 +23,9 @@
 | 0 | Repo, CI, single-file download | ✅ done |
 | 1 | Ingestion + Zarr data cube | ✅ done: 1344/1344 timesteps, 1.6 GB |
 | 2 | Task A: cloud segmentation | ✅ done: U-Net test IoU 0.955 ± 0.001 (3 seeds) |
-| 3 | Task B: nowcasting 0-60 min | ⚪ |
-| 4 | FastAPI service, Docker, MLflow | ⚪ |
-| 5 | Documentation | ⚪ |
+| 3 | Task B: nowcasting 0-60 min | ⏳ next |
+| 4 | FastAPI service, Docker | ⚪ planned |
+| 5 | Final documentation | ⚪ planned |
 
 ## Data
 
@@ -97,7 +108,8 @@ Details: [data card](docs/data_card.md) · [model card](docs/model_card.md).
   tropical wave that later became Hurricane Erin. **Validation:** 3 Sep, a much clearer day (45 % cloudy
   against 77 % in training), on purpose: model choices must also hold when the weather changes.
 - **The validation day is used for every choice:** the IR10.8 threshold, the probability cut-off of each
-  model, early stopping. The test days are used once, at the end.
+  model, early stopping. No choice was made on the test days. The U-Net was scored on them twice, before and
+  after the [learning-rate change](#a-training-lesson-the-learning-rate-schedule), which was prompted by its noisy validation curve.
 - **Metric: IoU of the cloudy class** (intersection over union), with F1, precision, recall and accuracy in
   `metrics.json`. Accuracy alone would mislead: with 83 % of test pixels cloudy, a model that answers
   "cloudy" everywhere is 83 % accurate. That **"always cloudy" reference** is reported next to every score.
@@ -225,7 +237,7 @@ make smoke                         # downloads one SEVIRI and one CLM file
 
 ## License
 
-Code: MIT. Data: EUMETSAT, subject to the
+Code: [MIT](LICENSE). Data: EUMETSAT, subject to the
 [EUMETSAT data policy](https://user.eumetsat.int/resources/user-guides/data-registration-and-licensing).
 
 - The Cloud Mask is a *Core* product (CC-BY-4.0). SEVIRI Level 1.5 is *Recommended* data: downloading it
